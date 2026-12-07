@@ -145,7 +145,7 @@ def main(out_dir):
         case = base_i32_case(inst)
         case["instruction"] = repl        # 变异：执行的是 repl
         case["expect"]["m2"] = expect_of(inst)  # 期望仍是原指令的
-        case["mutant"] = {"operator": "A1-instruction-swap",
+        case["_mutant"] = {"operator": "A1-instruction-swap",
                           "original": inst, "replaced": repl}
         fn = f"mut.A1.{inst}.json"
         (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
@@ -157,7 +157,7 @@ def main(out_dir):
         exp = expect_of(inst)
         exp[0] = (exp[0] + 1) & MASK32
         case["expect"]["m2"] = exp
-        case["mutant"] = {"operator": "A3-const-perturb", "index": 0}
+        case["_mutant"] = {"operator": "A3-const-perturb", "index": 0}
         fn = f"mut.A3.{inst}.json"
         (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
         cases.append(fn)
@@ -177,7 +177,7 @@ def main(out_dir):
     case["tiles"]["m1"] = [3] * 16
     exp = [(y if x >= 0 else 0x33) & MASK32 for x, y in zip(a_eq, a_eq)]
     case["expect"]["m2"] = exp
-    case["mutant"] = {"operator": "A2-relop-boundary", "note": "A=B 相等点"}
+    case["_mutant"] = {"operator": "A2-relop-boundary", "note": "A=B 相等点"}
     fn = "mut.A2.mcmovge.ew.json"
     (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
     cases.append(fn)
@@ -198,7 +198,7 @@ def main(out_dir):
                   "m2": [f32bits(7.0)] * 16},
         "expect": {"m2": [f32bits(x + y) for x, y in zip(A_F32, B_F32)],
                    "amestatus": 0},
-        "mutant": {"operator": "C2-dtype-downgrade", "note": "f32 data typed as f16"},
+        "_mutant": {"operator": "C2-dtype-downgrade", "note": "f32 data typed as f16"},
     }
     fn = "mut.C2.madd.ew.f32tof16.json"
     (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
@@ -209,7 +209,7 @@ def main(out_dir):
         case = base_i32_case(inst)
         case["registers"]["a0"] = 8          # 变异：标量 +1
         case["expect"]["m2"] = expect_of(inst)  # 期望仍是 c=7 的
-        case["mutant"] = {"operator": "C3-scalar-perturb", "from": 7, "to": 8}
+        case["_mutant"] = {"operator": "C3-scalar-perturb", "from": 7, "to": 8}
         fn = f"mut.C3.{inst}.json"
         (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
         cases.append(fn)
@@ -222,7 +222,7 @@ def main(out_dir):
     b = B_INT
     exp = [(y if x >= 0 else 0x77) & MASK32 for x, y in zip(a, b)]
     case["expect"]["m2"] = exp
-    case["mutant"] = {"operator": "C7-dest-init", "note": "D_old 0x33->0x77"}
+    case["_mutant"] = {"operator": "C7-dest-init", "note": "D_old 0x33->0x77"}
     fn = "mut.C7.mcmovge.ew.json"
     (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
     cases.append(fn)

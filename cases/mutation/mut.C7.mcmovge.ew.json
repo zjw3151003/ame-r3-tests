@@ -87,7 +87,7 @@
     ],
     "amestatus": 0
   },
-  "mutant": {
+  "_mutant": {
     "operator": "C7-dest-init",
     "note": "D_old 0x33->0x77"
   }

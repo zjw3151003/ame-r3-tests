@@ -74,7 +74,7 @@
     ],
     "amestatus": 0
   },
-  "mutant": {
+  "_mutant": {
     "operator": "A3-const-perturb",
     "index": 0
   }

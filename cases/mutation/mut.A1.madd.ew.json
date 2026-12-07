@@ -87,7 +87,7 @@
     ],
     "amestatus": 0
   },
-  "mutant": {
+  "_mutant": {
     "operator": "A1-instruction-swap",
     "original": "madd.ew",
     "replaced": "msub.ew"

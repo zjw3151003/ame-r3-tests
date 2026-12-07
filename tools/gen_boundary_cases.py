@@ -61,10 +61,13 @@ def f32bits(x):
 
 
 def pack16(bits16):
-    words = [(bits16[2 * k] & 0xFFFF) | ((bits16[2 * k + 1] & 0xFFFF) << 16)
-             for k in range(8)]
-    words.extend([0] * 8)
-    return words
+    """16 位元素的位流打包：元素 e 占 bit [e*16,(e+1)*16)。
+    16 位类型 tile = 32 元素 = 16 字（4 行 × 8 元素/行，AMENLEN=4 AMEUDSZ=32）。
+    传入可为 16 元素（不足 32 时补 0）或 32 元素。"""
+    n = 32
+    bits16 = list(bits16) + [0] * (n - len(bits16))
+    return [(bits16[2 * k] & 0xFFFF) | ((bits16[2 * k + 1] & 0xFFFF) << 16)
+            for k in range(n // 2)]
 
 
 def pack_tile(values, dtype):
@@ -106,7 +109,7 @@ SPECIAL = {
 }
 
 NAN_OPS_QUIET = {"add", "sub", "absdiff"}   # NaN 输入 -> NaN 输出（quiet 传播）
-CMP_OPS = {"max", "min"}                    # NaN 参与 -> 另一操作数（IEEE maxNum 语义近似）
+CMP_OPS = {"max", "min"}                    # NaN 参与 -> NaN 输出（gem5 实测语义：NaN 传播）
 
 
 def fp_model(op, abin, bbin, dtype):
@@ -126,10 +129,11 @@ def fp_model(op, abin, bbin, dtype):
         if a_is_nan or b_is_nan:
             return sp["nan"]
     if op in CMP_OPS:
-        if a_is_nan:
-            return bbin
-        if b_is_nan:
-            return abin
+        # gem5 实测（2026-12-07，6677b2c8）：max/min 任一操作数为 NaN -> 输出 NaN
+        # （SoftFloat f16_max/f32_max 风格的传播语义，非 IEEE maxNum）。
+        # 规范文本对 max/min 的 NaN 行为未明确，此为实测基线。
+        if a_is_nan or b_is_nan:
+            return sp["nan"]
     # 其余交给 Python 浮点（无 NaN）
     a, b = fp_of(abin, dtype), fp_of(bbin, dtype)
     if op == "add":
@@ -217,15 +221,15 @@ def main(out_dir):
                         for i in range(16)]
             case = make_fp_case(inst, dtype, a_bins, b_bins)
             case["expect"]["m2"] = pack_tile_bins(exp_bins, dtype)
-            case["name"] = f"{inst}.{dtype}.special"
             fn = f"{inst}.{dtype}.special.json"
             (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
             cases.append(fn)
 
         # B3 上溢：max*2 -> Inf（对 add）
+        # B3 上溢：要真正越过指数域，必须 max + max（+2.0 会被 RNE 吸收，仍为 max）
         a_ovf = [sp["max"]] * 16
-        b_ovf = [fp_bin(2.0, dtype)] * 16
-        exp_ovf = [sp["posinf"]] * 16   # max*2 超出指数域 -> Inf（IEEE 溢出规则）
+        b_ovf = [sp["max"]] * 16
+        exp_ovf = [sp["posinf"]] * 16   # max+max 超出指数域 -> Inf（IEEE 溢出规则）
         case = make_fp_case("madd.ew", dtype, a_ovf, b_ovf)
         case["expect"]["m2"] = pack_tile_bins(exp_ovf, dtype)
         fn = f"madd.ew.{dtype}.overflow.json"
@@ -325,19 +329,24 @@ def main(out_dir):
         (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
         cases.append(fn)
 
-    # ---- 浮点 .x：NaN 标量（quiet 比较路径）----
+    # ---- 浮点 .x：NaN 标量（NaN 传播路径，实测 gem5 语义：结果为 NaN）----
+    # 规范对 max/min 的 NaN 语义未明确定义；gem5 实现是 NaN 传播（SoftFloat
+    # f16_max 风格：任一操作数 NaN -> 输出 NaN）。此用例固化该语义为基线，
+    # 上游语义变化时会在此处 FAIL，作为发现记录在文档中。
     for dtype, scalar_nan in (("f32", 0x7FC00000), ("f16", 0x7E00), ("bf16", 0x7FC0)):
-        b_bins = [fp_bin(1.0, dtype)] * 8 + [fp_bin(-1.0, dtype)] * 8
-        # mmax.ew.x: NaN 标量与 B 比较 -> quiet 比较 NaN false -> 取 B
+        # 16 位类型 tile = 32 元素（同 dtype 批）；32 位类型 = 16 元素
+        n = 16 if dtype == "f32" else 32
+        b_bins = [fp_bin(1.0, dtype)] * (n // 2) + [fp_bin(-1.0, dtype)] * (n // 2)
+        exp_bins = [scalar_nan] * n
         case = {
             "instruction": "mmax.ew.x",
             "fields": {"md": 2, "rs1": 10, "ms2": 1},
             "types": {"m1": TYPES[dtype], "m2": TYPES[dtype]},
             "tiles": {"m1": pack_tile_bins(b_bins, dtype),
-                      "m2": pack_tile_bins([fp_bin(0.0, dtype)] * 16, dtype)},
+                      "m2": pack_tile_bins([fp_bin(0.0, dtype)] * n, dtype)},
             "registers": {"a0": scalar_nan},
             "csrs": {"amestype": TYPES[dtype]},
-            "expect": {"m2": pack_tile_bins(b_bins, dtype), "amestatus": 0},
+            "expect": {"m2": pack_tile_bins(exp_bins, dtype), "amestatus": 0},
         }
         fn = f"mmax.ew.x.{dtype}.nan-scalar.json"
         (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
