@@ -73,10 +73,5 @@
       153
     ],
     "amestatus": 0
-  },
-  "_mutant": {
-    "operator": "C3-scalar-perturb",
-    "from": 7,
-    "to": 8
   }
 }

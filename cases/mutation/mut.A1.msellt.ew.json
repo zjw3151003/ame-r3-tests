@@ -86,10 +86,5 @@
       160
     ],
     "amestatus": 0
-  },
-  "_mutant": {
-    "operator": "A1-instruction-swap",
-    "original": "msellt.ew",
-    "replaced": "mselge.ew"
   }
 }

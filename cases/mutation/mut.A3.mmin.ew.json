@@ -86,9 +86,5 @@
       4294967280
     ],
     "amestatus": 0
-  },
-  "_mutant": {
-    "operator": "A3-const-perturb",
-    "index": 0
   }
 }

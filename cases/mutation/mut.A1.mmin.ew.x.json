@@ -73,10 +73,5 @@
       7
     ],
     "amestatus": 0
-  },
-  "_mutant": {
-    "operator": "A1-instruction-swap",
-    "original": "mmin.ew.x",
-    "replaced": "mmax.ew.x"
   }
 }

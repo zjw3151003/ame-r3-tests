@@ -86,9 +86,5 @@
       1125122048
     ],
     "amestatus": 0
-  },
-  "_mutant": {
-    "operator": "C2-dtype-downgrade",
-    "note": "f32 data typed as f16"
   }
 }

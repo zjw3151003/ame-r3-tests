@@ -145,7 +145,7 @@ def main(out_dir):
         case = base_i32_case(inst)
         case["instruction"] = repl        # 变异：执行的是 repl
         case["expect"]["m2"] = expect_of(inst)  # 期望仍是原指令的
-        case["_mutant"] = {"operator": "A1-instruction-swap",
+        mutant_meta = {"operator": "A1-instruction-swap",
                           "original": inst, "replaced": repl}
         fn = f"mut.A1.{inst}.json"
         (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
@@ -157,27 +157,23 @@ def main(out_dir):
         exp = expect_of(inst)
         exp[0] = (exp[0] + 1) & MASK32
         case["expect"]["m2"] = exp
-        case["_mutant"] = {"operator": "A3-const-perturb", "index": 0}
+        mutant_meta = {"operator": "A3-const-perturb", "index": 0}
         fn = f"mut.A3.{inst}.json"
         (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
         cases.append(fn)
 
-    # ---- M3 (A2 RelOpReplace)：输入推到比较相等点 ----
-    # mmax.ew 在 A==B 的格：max(A,A)=A。变异思想：若实现用 <（不含等），
-    # 结果不变；用 != 谓词（cmov 类）时 A=B 且 B>=0 的格分歧。
-    # 构造：A=B 全等值，期望 B —— 若实现误用 lt 谓词（取另一个源）也输出
-    # 相同值，检出力为 0；因此该维度改用 mselge/msellt 的 A=B 且 B<0：
-    # sge(A)=true(B<0 但 A>=0 为谓词)… 谓词只看 A 的符号，A=B<0 时
-    # selge->0, sellt->B，两指令分歧，检 A1 swap 已覆盖。这里构造
-    # A=B 的"全等"例测对称性盲区：cmov 变异为 cmovlt 后（A 全 >=0）
-    # 每格走 D_old 分支 —— 用 0x33 旧值可检出。
-    a_eq = [3] * 16   # A=B=3：谓词 A>=0 true
+    # ---- M3 (A2 RelOpReplace)：谓词取反 + 相等点输入 ----
+    # 变异：把 mcmovge 的谓词换成 cmovlt 语义的输入条件（A=B=3 时原谓词
+    # A>=0 为 true 走 B 分支；变异体执行 mcmovlt 时 A<0 为 false 走 D_old）。
+    # 实现：执行 mcmovlt，期望保持原指令（cmovge）的正确值。
+    a_eq = [3] * 16   # A=B=3：原谓词 A>=0 true -> 期望 B=3
     case = base_i32_case("mcmovge.ew")
+    case["instruction"] = "mcmovlt.ew"    # 变异：谓词方向翻转
     case["tiles"]["m0"] = [3] * 16
     case["tiles"]["m1"] = [3] * 16
     exp = [(y if x >= 0 else 0x33) & MASK32 for x, y in zip(a_eq, a_eq)]
-    case["expect"]["m2"] = exp
-    case["_mutant"] = {"operator": "A2-relop-boundary", "note": "A=B 相等点"}
+    case["expect"]["m2"] = exp            # 期望仍是 cmovge 的（B=3）
+    mutant_meta = {"operator": "A2-relop-boundary", "note": "A=B 相等点，谓词取反"}
     fn = "mut.A2.mcmovge.ew.json"
     (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
     cases.append(fn)
@@ -198,18 +194,23 @@ def main(out_dir):
                   "m2": [f32bits(7.0)] * 16},
         "expect": {"m2": [f32bits(x + y) for x, y in zip(A_F32, B_F32)],
                    "amestatus": 0},
-        "_mutant": {"operator": "C2-dtype-downgrade", "note": "f32 data typed as f16"},
     }
+    mutant_meta = {"operator": "C2-dtype-downgrade",
+                   "note": "f32 data typed as f16"}
     fn = "mut.C2.madd.ew.f32tof16.json"
     (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
     cases.append(fn)
 
     # ---- M5 (C3 EpsilonModify)：.x 标量 c=7 变 8 ----
+    # 注意：mmean.ew.x 的 rnu((c+B)/2) 会吸收 c 的 +1（c+B 奇偶翻转时
+    # rnu(奇)=rnu(偶+1)），本输入池下 16 格全碰撞 -> 该变异体预期存活，
+    # 是"输入对单位扰动不敏感"的真发现（记录，不算盲区）。
     for inst in XOPS:
         case = base_i32_case(inst)
         case["registers"]["a0"] = 8          # 变异：标量 +1
         case["expect"]["m2"] = expect_of(inst)  # 期望仍是 c=7 的
-        case["_mutant"] = {"operator": "C3-scalar-perturb", "from": 7, "to": 8}
+        mutant_meta = {"operator": "C3-scalar-perturb", "from": 7, "to": 8,
+                       "expected_survive": inst == "mmean.ew.x"}
         fn = f"mut.C3.{inst}.json"
         (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
         cases.append(fn)
@@ -220,9 +221,13 @@ def main(out_dir):
     case["tiles"]["m2"] = [0x77] * 16
     a = A_INT
     b = B_INT
-    exp = [(y if x >= 0 else 0x77) & MASK32 for x, y in zip(a, b)]
+    # 变异：D_old 换 0x77，但期望仍按旧 0x33 计算 —— 若实现正确读出 0x77
+    # （不覆盖路径），实际值 0x77 ≠ 期望 0x33 -> FAIL（被拒）。
+    # （首版把期望也按 0x77 重算成了自洽用例，不是变异体 —— 已修正。）
+    exp = [(y if x >= 0 else 0x33) & MASK32 for x, y in zip(a, b)]
     case["expect"]["m2"] = exp
-    case["_mutant"] = {"operator": "C7-dest-init", "note": "D_old 0x33->0x77"}
+    mutant_meta = {"operator": "C7-dest-init",
+                   "note": "D_old 0x33->0x77, expect kept for 0x33"}
     fn = "mut.C7.mcmovge.ew.json"
     (out / fn).write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
     cases.append(fn)

@@ -1,5 +1,5 @@
 {
-  "instruction": "mcmovge.ew",
+  "instruction": "mcmovlt.ew",
   "fields": {
     "md": 2,
     "ms1": 0,
@@ -86,9 +86,5 @@
       3
     ],
     "amestatus": 0
-  },
-  "_mutant": {
-    "operator": "A2-relop-boundary",
-    "note": "A=B \u76f8\u7b49\u70b9"
   }
 }
